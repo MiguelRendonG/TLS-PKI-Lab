@@ -221,3 +221,24 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Entorno virtual
+.venv/
+
+# Archivos temporales de Python
+__pycache__/
+*.pyc
+
+# Certificados y claves generados localmente
+certificates/
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Resultados locales
+results/
+
+# Configuraciones locales
+.vscode/
+.env
