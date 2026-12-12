@@ -1,8 +1,7 @@
 """Ventana principal v0.2: coordina las vistas y el worker existente.
 
 El núcleo core/ no cambia. El laboratorio vive en views/lab_view.py;
-Inicio y Certificados tienen módulos propios; cadena y handshake
-conservan su integración; cadena tiene ahora su propio módulo.
+Inicio, Certificados, Cadena PKI y Handshake tienen módulos propios.
 """
 from datetime import datetime
 from PySide6.QtCore import Qt
@@ -17,6 +16,7 @@ from desktop.views.lab_view import LabView
 from desktop.views.home_view import HomeView
 from desktop.views.certificates_view import CertificatesView
 from desktop.views.chain_view import ChainView
+from desktop.views.handshake_view import HandshakeView
 from desktop.worker import ExperimentWorker
 
 
@@ -149,6 +149,9 @@ class MainWindow(QMainWindow):
         """Al entrar a Inicio se oculta; al entrar a otro módulo se despliega."""
         if not 0 <= index < self.pages.count():
             return
+        # Pausar la reproducción cuando se abandona el inspector.
+        if index != 4:
+            self.handshake_page.pause()
         self.pages.setCurrentIndex(index)
         self.set_sidebar_visible(index != 0)
         self.home_button.setVisible(index != 0)
@@ -185,25 +188,8 @@ class MainWindow(QMainWindow):
     # Handshake: teoría separada de observaciones
     # -----------------------------------------------------
     def build_handshake(self):
-        widget, layout = page('Análisis del handshake', 'Teoría del protocolo y resultados reales.')
-        self.handshake_context = label('Sin experimento', 'eyebrow'); layout.addWidget(self.handshake_context)
-        card, cl = panel(); cl.addWidget(label('TLS 1.3 / FLUJO TEÓRICO SIMPLIFICADO','eyebrow'))
-        cl.addWidget(label('Cliente → ClientHello → Servidor\nCliente ← ServerHello ← Servidor\nCliente ← EncryptedExtensions ← Servidor\nCliente ← Certificate ← Servidor\nCliente ← CertificateVerify ← Servidor\nCliente ← Finished ← Servidor\nCliente → Finished → Servidor\nDatos de aplicación si la autenticación es satisfactoria.'))
-        cl.addWidget(label('No es una captura de paquetes.', 'muted')); layout.addWidget(card)
-        self.handshake_view = text_area('Eventos observados por el programa.'); self.handshake_view.setMinimumHeight(200)
-        layout.addWidget(self.handshake_view, 1)
-        return widget
-
-    def update_handshake(self, r):
-        lines = ['EVENTOS OBSERVADOS', '', f"TCP establecido: {yes_no(r['tcp_connected'])}", f"Handshake completado: {yes_no(r['handshake_completed'])}"]
-        if r['handshake_completed']:
-            lines.extend([f"Versión: {r['tls_version']}", f"Cipher suite: {r['cipher_suite']}"])
-        if r['status'] == 'rejected':
-            lines.extend(['', f"Código: {r['verify_code']}", f"Mensaje: {r['verify_message']}"])
-        lines.extend(['', f"Intercambio exitoso: {yes_no(r['success'])}"])
-        for key in ('client_error', 'server_error'):
-            if r[key]: lines.extend(['', f'{key}: {r[key]}'])
-        self.handshake_view.setPlainText('\n'.join(lines))
+        self.handshake_page = HandshakeView()
+        return self.handshake_page
 
     # -----------------------------------------------------
     # Historial en memoria
@@ -277,16 +263,14 @@ class MainWindow(QMainWindow):
     def update_views(self, payload):
         # Tanto un experimento nuevo como uno recuperado del historial
         # pasan por este método y actualizan las tres vistas de análisis.
-        r = payload['result']
-        context = f"ÚLTIMO RESULTADO MOSTRADO / {r['name']}"
-        self.handshake_context.setText(context)
         self.certificates_view.load_payload(payload)
         self.chain_page.load_payload(payload)
-        self.update_handshake(r)
+        self.handshake_page.load_payload(payload)
 
     def closeEvent(self, event):
         if self.worker is not None or self.lab.busy:
             QMessageBox.information(self, 'Experimento en curso', 'Finaliza la prueba antes de cerrar la aplicación.')
             event.ignore()
         else:
+            self.handshake_page.pause()
             event.accept()
