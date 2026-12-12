@@ -84,7 +84,8 @@ class NavigationBoard(QWidget):
                    (3, 'Cadena PKI', 'Mapa de confianza'),
                    (4, 'Handshake', 'Protocolo TLS'),
                    (5, 'Historial', 'Registro de sesión'),
-                   (6, 'Modo libre', 'Sandbox TLS')]
+                   (6, 'Modo libre', 'Sandbox TLS'),
+                   (7, 'Modo detective', 'Expedientes TLS')]
         for index, title, description in entries:
             # Un botón real con un layout interior permite centrar el grupo
             # completo (icono + título + subtítulo) en ambos ejes.
@@ -123,6 +124,15 @@ class NavigationBoard(QWidget):
             group.addStretch(1)
             button.clicked.connect(lambda checked=False, i=index: self.navigate.emit(i))
             self.modules.append(button)
+        self.visible_modules = {i: True for i in range(2, 8)}
+
+    def set_modules_visible(self, options):
+        """Reorganiza los accesos visibles sin dejar huecos ni conexiones vacías."""
+        self.visible_modules.update(options)
+        for index, button in enumerate(self.modules, 2):
+            button.setVisible(self.visible_modules[index])
+        self.position_modules()
+        self.update()
 
     def hex_radius(self):
         """Radio exterior limitado por ambos ejes, sin deformar el polígono."""
@@ -148,16 +158,23 @@ class NavigationBoard(QWidget):
         self.center.setGeometry(round((w-cw)/2), round((h-ch)/2), cw, ch)
         self.enter.setFixedWidth(min(270, round(cw * .90)))
         self.enter.setText("Entrar al laboratorio →" if cw >= 230 else "Laboratorio →")
+        self.position_modules()
+        super().resizeEvent(event)
+
+    def position_modules(self):
+        w, h = self.width(), self.height()
+        radius = self.hex_radius()
         # Las tarjetas se acercan al centro si la ventana es muy ancha.
         card_w = min(round(w * .23), 245)
         card_h = min(round(h * .23), 132)
         gap = max(10, round(w * .015))
         left = max(8, round(w/2-radius-gap-card_w))
         right = min(w-card_w-8, round(w/2+radius+gap))
-        for button, (x, y) in zip(self.modules,
-                ((left,.20), (right,.265), (left,.80), (right,.735), (left,.50))):
-            button.setGeometry(x, round(h*y-card_h/2), card_w, card_h)
-        super().resizeEvent(event)
+        for indices, x in (((2,4,6), left), ((3,5,7), right)):
+            active = [i for i in indices if self.visible_modules[i]]
+            positions = (.20,.50,.80) if len(active)==3 else (.265,.735)
+            for i,y in zip(active,positions):
+                self.modules[i-2].setGeometry(x, round(h*y-card_h/2), card_w, card_h)
 
     def paintEvent(self, event):
         """Pinta únicamente decoración: cuadrícula, conexiones y hexágono."""
@@ -176,6 +193,8 @@ class NavigationBoard(QWidget):
         radius = self.hex_radius()
         cx, cy = w/2, h/2
         for i, button in enumerate(self.modules):
+            if not self.visible_modules[i+2]:
+                continue
             rect = button.geometry()
             left = i in (0, 2, 4)
             x = rect.right() if left else rect.left()

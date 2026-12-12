@@ -4,12 +4,12 @@ El núcleo core/ no cambia. El laboratorio vive en views/lab_view.py;
 Inicio, Certificados, Cadena PKI y Handshake tienen módulos propios.
 """
 from datetime import datetime
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QSettings
 from PySide6.QtGui import QIcon, QPixmap, QPainter, QPen, QColor
 from PySide6.QtWidgets import (QMainWindow, QWidget, QFrame, QHBoxLayout,
     QVBoxLayout, QListWidget, QListWidgetItem, QStackedWidget,
     QPushButton, QTableWidget, QTableWidgetItem, QHeaderView,
-    QAbstractItemView, QMessageBox)
+    QAbstractItemView, QMessageBox, QDialog, QDialogButtonBox, QCheckBox)
 from desktop.styles import STYLESHEET, COLORS
 from desktop.widgets.common import label, panel, page, scroll_page, text_area, status
 from desktop.views.lab_view import LabView
@@ -18,6 +18,7 @@ from desktop.views.certificates_view import CertificatesView
 from desktop.views.chain_view import ChainView
 from desktop.views.handshake_view import HandshakeView
 from desktop.views.sandbox_view import SandboxView
+from desktop.views.detective_view import DetectiveView
 from core.sandbox import annotate_sandbox_payload
 from desktop.worker import ExperimentWorker
 
@@ -60,6 +61,8 @@ def nav_icon(index):
             p.drawLine(3, y, 21, y)
             p.setBrush(QColor(COLORS['sidebar']))
             p.drawEllipse(x-2, y-2, 4, 4)
+    elif index == 7:  # Lupa del modo detective
+        p.drawEllipse(3, 3, 13, 13); p.drawLine(14, 14, 21, 21)
     else:  # Reloj de historial
         p.drawEllipse(3, 3, 18, 18); p.drawLine(12, 6, 12, 12); p.drawLine(12, 12, 16, 15)
     p.end()
@@ -73,6 +76,10 @@ class MainWindow(QMainWindow):
         self.worker = None
         self.active_view = None  # Vista que posee la prueba y su animación.
         self.history = []
+        # Preferencias locales persistentes; no modifican archivos ni la PKI.
+        self.settings = QSettings("TLS PKI Lab", "Sentinel Graphite")
+        self.optional = {6: self.settings.value("modules/sandbox", True, type=bool),
+                         7: self.settings.value("modules/detective", True, type=bool)}
         self.setWindowTitle('TLS PKI Lab | Sentinel Graphite v0.2')
         self.resize(1280, 820)
         self.setMinimumSize(900, 620)
@@ -100,7 +107,7 @@ class MainWindow(QMainWindow):
         side.addSpacing(20)
         side.addWidget(label('WORKSPACE', 'muted'))
         self.navigation = QListWidget()
-        for i, title in enumerate(('Inicio', 'Laboratorio', 'Certificados', 'Cadena PKI', 'Handshake', 'Historial', 'Modo libre')):
+        for i, title in enumerate(('Inicio', 'Laboratorio', 'Certificados', 'Cadena PKI', 'Handshake', 'Historial', 'Modo libre', 'Modo detective')):
             self.navigation.addItem(QListWidgetItem(nav_icon(i), title))
         side.addWidget(self.navigation, 1)
         local = label('●  LOCAL / ONLINE', 'eyebrow')
@@ -128,24 +135,30 @@ class MainWindow(QMainWindow):
         self.home_button.setObjectName('secondary')
         self.home_button.clicked.connect(lambda: self.navigation.setCurrentRow(0))
         tools.addWidget(self.home_button)
+        self.settings_button = QPushButton("⚙  Configuración")
+        self.settings_button.setObjectName("secondary")
+        self.settings_button.clicked.connect(self.open_settings)
+        tools.addWidget(self.settings_button)
         work_layout.addWidget(toolbar)
         self.pages = QStackedWidget()
         work_layout.addWidget(self.pages, 1)
         root.addWidget(workspace, 1)
         self.lab = LabView(self.scenarios)
         self.sandbox = SandboxView(self.scenarios)
+        self.detective = DetectiveView(self.scenarios)
         # Un solo worker para ambas vistas, manteniendo su origen.
-        for view in (self.lab, self.sandbox):
+        for view in (self.lab, self.sandbox, self.detective):
             view.run_requested.connect(lambda scenario, v=view: self.start_experiment(scenario, v))
             view.presentation_finished.connect(self.on_presentation_finished)
         # Las vistas de contenido largo tienen desplazamiento vertical.
         for widget in (self.build_home(), self.lab, self.build_certificates(),
-                       self.build_chain(), self.build_handshake(), self.build_history(), self.sandbox):
+                       self.build_chain(), self.build_handshake(), self.build_history(), self.sandbox, self.detective):
             self.pages.addWidget(scroll_page(widget))
         self.navigation.currentRowChanged.connect(self.change_page)
         self.navigation.setCurrentRow(0)
         # Inicio tiene el menú oculto de forma predeterminada.
         self.change_page(0)
+        self.apply_module_visibility()
 
     def set_sidebar_visible(self, visible):
         """Actualiza menú y botón sin depender de isVisible durante el arranque."""
@@ -160,6 +173,9 @@ class MainWindow(QMainWindow):
         """Al entrar a Inicio se oculta; al entrar a otro módulo se despliega."""
         if not 0 <= index < self.pages.count():
             return
+        if not self.optional.get(index, True):
+            self.navigation.setCurrentRow(0)
+            return
         # Pausar la reproducción cuando se abandona el inspector.
         if index != 4:
             self.handshake_page.pause()
@@ -169,9 +185,45 @@ class MainWindow(QMainWindow):
 
     def build_home(self):
         """La portada vive en su propio módulo, como el laboratorio."""
-        home = HomeView(nav_icon)
-        home.navigate.connect(self.navigation.setCurrentRow)
-        return home
+        self.home = HomeView(nav_icon)
+        self.home.navigate.connect(self.navigation.setCurrentRow)
+        return self.home
+
+    def open_settings(self):
+        """Oculta módulos opcionales sin desinstalarlos ni borrar datos."""
+        if self.active_view is not None:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Configuración · módulos visibles")
+        dialog.setMinimumWidth(450)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(label("Modo de presentación", "sectionTitle"))
+        layout.addWidget(label("Desmarca las funciones opcionales para ocultarlas de Inicio y del menú. Puedes volver a activarlas en cualquier momento.", "muted"))
+        sandbox = QCheckBox("Mostrar modo libre (Sandbox)")
+        detective = QCheckBox("Mostrar modo detective")
+        sandbox.setChecked(self.optional[6]); detective.setChecked(self.optional[7])
+        layout.addWidget(sandbox); layout.addWidget(detective)
+        layout.addWidget(label("Los registros Sandbox se ocultan del historial mientras el módulo esté oculto. Las preferencias se guardan en este equipo.", "muted"))
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(dialog.accept); buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.optional = {6: sandbox.isChecked(), 7: detective.isChecked()}
+            self.settings.setValue("modules/sandbox", self.optional[6])
+            self.settings.setValue("modules/detective", self.optional[7])
+            self.settings.sync()
+            self.apply_module_visibility()
+
+    def apply_module_visibility(self):
+        # Los índices de las páginas permanecen estables aunque se oculten.
+        if not self.optional.get(self.pages.currentIndex(), True):
+            self.navigation.setCurrentRow(0)
+        for index, visible in self.optional.items():
+            self.navigation.item(index).setHidden(not visible)
+        self.home.board.set_modules_visible(self.optional)
+        for row, payload in enumerate(self.history):
+            hidden = payload["result"]["id"].startswith("sandbox_") and not self.optional[6]
+            self.history_table.setRowHidden(row, hidden)
 
     # -----------------------------------------------------
     # Explorador avanzado (fase 6.7.2)
@@ -232,6 +284,8 @@ class MainWindow(QMainWindow):
         payload = self.history[row]
         # Los IDs personalizados no existen en el combo del laboratorio normal.
         is_sandbox = payload['result']['id'].startswith('sandbox_')
+        if is_sandbox and not self.optional[6]:
+            return
         view = self.sandbox if is_sandbox else self.lab
         view.restore(payload)
         self.update_views(payload)
@@ -246,25 +300,33 @@ class MainWindow(QMainWindow):
         if self.active_view is not None:
             return
         self.active_view = view
+        self.settings_button.setEnabled(False)
         # El botón activo ya se bloqueó en request_run. Bloqueamos también
         # la otra vista para impedir una segunda conexión durante la prueba.
         self.lab.lock(True)
         self.sandbox.lock(True)
+        self.detective.lock(True)
         self.worker = ExperimentWorker(scenario, self)
         self.worker.result_ready.connect(self.on_worker_result)
         self.worker.execution_error.connect(self.on_execution_error)
         self.worker.finished.connect(self.on_worker_finished)
-        self.statusBar().showMessage(f'Ejecutando: {scenario.name}')
+        self.statusBar().showMessage('Ejecutando expediente de investigación' if view is self.detective else f'Ejecutando: {scenario.name}')
         self.worker.start()
 
     def on_worker_result(self, payload):
         """Entrega resultados reales a la vista que solicitó la prueba."""
-        if self.active_view is self.sandbox:
+        if self.active_view in (self.sandbox, self.detective):
             annotate_sandbox_payload(payload)
         if self.active_view is not None:
             self.active_view.reveal(payload)
 
     def on_presentation_finished(self, payload):
+        if self.active_view is self.detective:
+            # Mantener el expediente privado evita que el historial o las
+            # pantallas de análisis revelen automáticamente su solución.
+            self.statusBar().showMessage("Expediente actualizado")
+            self.release_if_ready()
+            return
         self.update_views(payload)
         self.add_history(payload)
         r = payload['result']
@@ -285,11 +347,14 @@ class MainWindow(QMainWindow):
         self.release_if_ready()
 
     def release_if_ready(self):
-        # Liberar las dos vistas solo al terminar el hilo Y la animación.
-        if self.worker is None and self.active_view is not None and not self.active_view.timer.isActive():
+        # Liberar las tres vistas solo al terminar el hilo Y la animación.
+        if (self.worker is None and self.active_view is not None
+                and (self.active_view is self.detective or not self.active_view.timer.isActive())):
             self.active_view = None
             self.lab.lock(False)
             self.sandbox.lock(False)
+            self.detective.lock(False)
+            self.settings_button.setEnabled(True)
 
     def update_views(self, payload):
         # Tanto un experimento nuevo como uno recuperado del historial
