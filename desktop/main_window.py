@@ -1,20 +1,22 @@
 """Ventana principal v0.2: coordina las vistas y el worker existente.
 
 El núcleo core/ no cambia. El laboratorio vive en views/lab_view.py;
-las otras páginas conservan sus funciones de v0.1 hasta su rediseño.
+Inicio y Certificados tienen módulos propios; cadena y handshake
+conservan su integración; cadena tiene ahora su propio módulo.
 """
-import json
 from datetime import datetime
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon, QPixmap, QPainter, QPen, QColor
 from PySide6.QtWidgets import (QMainWindow, QWidget, QFrame, QHBoxLayout,
     QVBoxLayout, QListWidget, QListWidgetItem, QStackedWidget,
-    QPushButton, QComboBox, QTableWidget, QTableWidgetItem, QHeaderView,
+    QPushButton, QTableWidget, QTableWidgetItem, QHeaderView,
     QAbstractItemView, QMessageBox)
 from desktop.styles import STYLESHEET, COLORS
 from desktop.widgets.common import label, panel, page, scroll_page, text_area, status
 from desktop.views.lab_view import LabView
 from desktop.views.home_view import HomeView
+from desktop.views.certificates_view import CertificatesView
+from desktop.views.chain_view import ChainView
 from desktop.worker import ExperimentWorker
 
 
@@ -63,7 +65,6 @@ class MainWindow(QMainWindow):
         self.scenarios = scenarios
         self.worker = None
         self.history = []
-        self.current_certificates = []
         self.setWindowTitle('TLS PKI Lab | Sentinel Graphite v0.2')
         self.resize(1280, 820)
         self.setMinimumSize(900, 620)
@@ -159,64 +160,26 @@ class MainWindow(QMainWindow):
         return home
 
     # -----------------------------------------------------
-    # Explorador (mantiene la vista técnica de la v0.1)
+    # Explorador avanzado (fase 6.7.2)
     # -----------------------------------------------------
     def build_certificates(self):
-        widget, layout = page('Explorador X.509', 'Propiedades reales de los certificados configurados.')
-        self.cert_context = label('Ejecuta un experimento para comenzar.', 'eyebrow')
-        layout.addWidget(self.cert_context)
-        self.cert_combo = QComboBox(); layout.addWidget(self.cert_combo)
-        self.cert_heading = label('', 'sectionTitle'); layout.addWidget(self.cert_heading)
-        self.cert_summary = label('', 'muted'); layout.addWidget(self.cert_summary)
-        self.cert_view = text_area('Clave pública, firma, huella, extensiones y PEM.')
-        self.cert_view.setMinimumHeight(300)
-        layout.addWidget(self.cert_view, 1)
-        self.cert_combo.currentIndexChanged.connect(self.show_certificate)
-        return widget
-
-    def show_certificate(self, index):
-        if not 0 <= index < len(self.current_certificates):
-            return
-        c = self.current_certificates[index]; v = c['validity']; k = c['public_key']
-        self.cert_heading.setText(c['common_name'])
-        self.cert_summary.setText(f"Emisor: {c['issuer']}\nClave: {k['algorithm']} {k.get('key_size','')} bits\nVigencia: {v['status']}\nDesde: {v['not_before']}\nHasta: {v['not_after']}")
-        self.cert_view.setPlainText(json.dumps(c, indent=2, ensure_ascii=False))
+        # La vista administra sus propios controles y el comparador.
+        self.certificates_view = CertificatesView()
+        return self.certificates_view
 
     # -----------------------------------------------------
-    # Cadena PKI (se conserva hasta la siguiente subfase)
+    # Cadena PKI interactiva (fase 6.7.3)
     # -----------------------------------------------------
     def build_chain(self):
-        widget, layout = page('Cadena de confianza', 'Certificados presentados y verificación de relaciones.')
-        self.chain_context = label('Sin experimento', 'eyebrow'); layout.addWidget(self.chain_context)
-        row = QHBoxLayout(); self.nodes = []
-        for i, title in enumerate(('Servidor','Intermedia','Raíz presentada')):
-            card, cl = panel(); cl.addWidget(label(title, 'muted'))
-            node = label('Sin analizar'); cl.addWidget(node); self.nodes.append(node)
-            row.addWidget(card, 1)
-            if i != 2: row.addWidget(label('→', 'sectionTitle'))
-        layout.addLayout(row)
-        anchor, al = panel(); al.addWidget(label('Ancla del cliente', 'sectionTitle'))
-        self.anchor = label('Sin analizar'); al.addWidget(self.anchor); layout.addWidget(anchor)
-        self.chain_view = text_area('Aquí aparecerán las firmas examinadas.'); self.chain_view.setMinimumHeight(220)
-        layout.addWidget(self.chain_view, 1)
-        return widget
+        self.chain_page = ChainView()
+        self.chain_page.open_certificate.connect(self.open_chain_certificate)
+        return self.chain_page
 
-    def update_chain(self, analysis):
-        chain = analysis['chain_analysis']; certs = chain['certificates']
-        for i, node in enumerate(self.nodes):
-            if i >= len(certs):
-                status(node, 'No presentado', 'warning')
-                continue
-            cert = certs[i]; valid = cert['validity']['is_valid']
-            status(node, f"{cert['common_name']}\n{'Vigente' if valid else 'No vigente'}", 'success' if valid else 'danger')
-        self.anchor.setText(f"{chain['trusted_ca']['common_name']}\nRuta examinada alcanza el ancla: {yes_no(chain['reaches_trust_anchor'])}")
-        lines = [f"Certificados presentados: {chain['certificate_count']}", '', 'VERIFICACIÓN INDIVIDUAL DE FIRMAS', '']
-        for link in chain['signature_links']:
-            lines.append(f"{link['certificate']} → {link['issuer_candidate']}\nFirma: {'CORRECTA' if link['verified'] else 'INCORRECTA'}\n")
-        if not chain['signature_links']:
-            lines.append('No hay relaciones de firma disponibles para comprobar.')
-        lines.extend(['', f"Ruta alcanza el ancla: {yes_no(chain['reaches_trust_anchor'])}", '', 'Análisis de archivos configurados; no sustituye a OpenSSL.'])
-        self.chain_view.setPlainText('\n'.join(lines))
+    def open_chain_certificate(self, index):
+        """Selecciona el certificado del nodo en el explorador existente."""
+        if 0 <= index < self.certificates_view.cert_list.count():
+            self.certificates_view.cert_list.setCurrentRow(index)
+            self.navigation.setCurrentRow(2)
 
     # -----------------------------------------------------
     # Handshake: teoría separada de observaciones
@@ -312,17 +275,14 @@ class MainWindow(QMainWindow):
             self.lab.lock(False)
 
     def update_views(self, payload):
-        r = payload['result']; a = payload['analysis']; chain = a['chain_analysis']
+        # Tanto un experimento nuevo como uno recuperado del historial
+        # pasan por este método y actualizan las tres vistas de análisis.
+        r = payload['result']
         context = f"ÚLTIMO RESULTADO MOSTRADO / {r['name']}"
-        for item in (self.cert_context, self.chain_context, self.handshake_context):
-            item.setText(context)
-        self.current_certificates = list(chain['certificates']) + [chain['trusted_ca']]
-        self.cert_combo.blockSignals(True); self.cert_combo.clear()
-        for cert in chain['certificates']:
-            self.cert_combo.addItem(f"Presentado: {cert['common_name']}")
-        self.cert_combo.addItem(f"Ancla: {chain['trusted_ca']['common_name']}")
-        self.cert_combo.setCurrentIndex(0); self.cert_combo.blockSignals(False)
-        self.show_certificate(0); self.update_chain(a); self.update_handshake(r)
+        self.handshake_context.setText(context)
+        self.certificates_view.load_payload(payload)
+        self.chain_page.load_payload(payload)
+        self.update_handshake(r)
 
     def closeEvent(self, event):
         if self.worker is not None or self.lab.busy:

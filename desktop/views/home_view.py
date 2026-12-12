@@ -3,14 +3,16 @@
 El tablero se dibuja con QPainter; los accesos son botones Qt reales,
 con foco, teclado y señales. No depende de HTML ni de imágenes externas.
 """
+import math
+
 from PySide6.QtCore import Qt, Signal, QPointF, QRectF, QLineF, QSize
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF, QPixmap
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-                               QPushButton, QToolButton, QSizePolicy)
+                               QPushButton, QSizePolicy)
 from desktop.styles import COLORS
 from desktop.widgets.common import label
 
-GRID_SIZE = 44  # Misma separación de cuadrícula del laboratorio v0.2.
+GRID_SIZE = 48  # Misma separación de cuadrícula del laboratorio v0.2.
 CENTER = Qt.AlignmentFlag.AlignCenter
 
 
@@ -38,7 +40,7 @@ class NavigationBoard(QWidget):
 
     def __init__(self, icon_factory, parent=None):
         super().__init__(parent)
-        self.setMinimumSize(600, 440)
+        self.setMinimumSize(720, 440)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMaximumWidth(1240)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
@@ -68,7 +70,12 @@ class NavigationBoard(QWidget):
                             'QPushButton:hover { background: #78D5C6; }'
                             'QPushButton:focus { border: 2px solid #EBF3F1; }')
         enter.clicked.connect(lambda checked=False: self.navigate.emit(1))
-        content.addWidget(enter)
+        # Ancho limitado y centrado: el botón no ocupa todo el núcleo.
+        enter.setFixedHeight(40)
+        enter.setMaximumWidth(270)
+        enter.setMinimumWidth(0)
+        self.enter = enter
+        content.addWidget(enter, 0, Qt.AlignmentFlag.AlignHCenter)
         content.addStretch(1)
 
         # Cuatro módulos secundarios. Se usan los mismos índices del menú.
@@ -78,34 +85,77 @@ class NavigationBoard(QWidget):
                    (4, 'Handshake', 'Protocolo TLS'),
                    (5, 'Historial', 'Registro de sesión')]
         for index, title, description in entries:
-            button = QToolButton(self)
-            button.setText(f'{title}\n{description}')
-            button.setIcon(icon_factory(index))
-            button.setIconSize(QSize(36, 36))
-            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+            # Un botón real con un layout interior permite centrar el grupo
+            # completo (icono + título + subtítulo) en ambos ejes.
+            button = QPushButton(self)
+            button.setObjectName('homeModule')
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             button.setAccessibleName(f'Abrir {title}')
             button.setToolTip(description)
-            button.setStyleSheet('''
-                QToolButton { background: #1B2829; color: #EBF3F1;
-                    border: 1px solid #416965; border-radius: 12px;
-                    font-size: 13px; font-weight: 600; padding: 5px; }
-                QToolButton:hover { background: #284640; border-color: #4FC3B1; }
-                QToolButton:pressed { background: #203936; }
-                QToolButton:focus { border: 2px solid #78D5C6; }
-            ''')
+            button.setStyleSheet("""
+                QPushButton#homeModule { background: #1B2829;
+                    border: 1px solid #416965; border-radius: 12px; padding: 0px; }
+                QPushButton#homeModule:hover { background: #284640; border-color: #4FC3B1; }
+                QPushButton#homeModule:pressed { background: #203936; }
+                QPushButton#homeModule:focus { border: 2px solid #78D5C6; }
+                QPushButton#homeModule QLabel { background: transparent; border: none; }
+            """)
+            group = QVBoxLayout(button)
+            group.setContentsMargins(6, 5, 6, 5)
+            group.setSpacing(3)
+            group.addStretch(1)
+            picture = QLabel(button)
+            picture.setPixmap(icon_factory(index).pixmap(QSize(36, 36)))
+            picture.setFixedSize(36, 36)
+            picture.setAlignment(CENTER)
+            heading = label(title)
+            heading.setStyleSheet('color: #EBF3F1; font-weight: 600;')
+            heading.setAlignment(CENTER)
+            detail = label(description)
+            detail.setStyleSheet('color: #A0B6B2; font-size: 12px;')
+            detail.setAlignment(CENTER)
+            for item in (picture, heading, detail):
+                # Toda la tarjeta sigue siendo pulsable, incluidos sus hijos.
+                item.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+                group.addWidget(item, 0, Qt.AlignmentFlag.AlignHCenter)
+            group.addStretch(1)
             button.clicked.connect(lambda checked=False, i=index: self.navigate.emit(i))
             self.modules.append(button)
 
+    def hex_radius(self):
+        """Radio exterior limitado por ambos ejes, sin deformar el polígono."""
+        return min(self.width() * .235, self.height() * .48)
+
+    def regular_hexagon(self, radius):
+        """Seis vértices equidistantes: todos los lados tienen igual longitud."""
+        cx, cy = self.width() / 2, self.height() / 2
+        return QPolygonF([
+            QPointF(cx + radius * math.cos(math.radians(60 * i)),
+                    cy + radius * math.sin(math.radians(60 * i)))
+            for i in range(6)
+        ])
+
     def resizeEvent(self, event):
-        """Reubica controles reales manteniendo las proporciones del dibujo."""
+        """Usa el mismo radio que el dibujo para colocar el contenido."""
         w, h = self.width(), self.height()
-        self.center.setGeometry(round(w*.325), round(h*.20),
-                                round(w*.35), round(h*.60))
+        radius = self.hex_radius()
+        inner = radius * .92
+        # El contenido ocupa la zona interior segura del hexágono.
+        cw = round(inner * 1.46)
+        ch = round(inner * 1.58)
+        self.center.setGeometry(round((w-cw)/2), round((h-ch)/2), cw, ch)
+        self.enter.setFixedWidth(min(270, round(cw * .90)))
+        self.enter.setText("Entrar al laboratorio →" if cw >= 230 else "Laboratorio →")
+        # Las tarjetas se acercan al centro si la ventana es muy ancha.
+        card_w = min(round(w * .23), 245)
+        card_h = min(round(h * .27), 145)
+        gap = max(10, round(w * .015))
+        left = max(8, round(w/2-radius-gap-card_w))
+        right = min(w-card_w-8, round(w/2+radius+gap))
         for button, (x, y) in zip(self.modules,
-                ((.025,.13), (.745,.13), (.025,.60), (.745,.60))):
-            button.setGeometry(round(w*x), round(h*y), round(w*.23), round(h*.27))
+                ((left,.265), (right,.265), (left,.735), (right,.735))):
+            button.setGeometry(x, round(h*y-card_h/2), card_w, card_h)
         super().resizeEvent(event)
 
     def paintEvent(self, event):
@@ -120,25 +170,27 @@ class NavigationBoard(QWidget):
             p.drawLine(x, 0, x, h)
         for y in range((h//2) % GRID_SIZE, h, GRID_SIZE):
             p.drawLine(0, y, w, y)
-        def point(x, y):
-            return QPointF(x*w, y*h)
-        pen = QPen(QColor('#4A827A'), 1.5, Qt.PenStyle.DashLine)
-        p.setPen(pen)
-        for coords in [((.255,.265),(.315,.265),(.365,.34)),
-                       ((.745,.265),(.685,.265),(.635,.34)),
-                       ((.255,.735),(.315,.735),(.365,.66)),
-                       ((.745,.735),(.685,.735),(.635,.66))]:
-            for start, end in zip(coords, coords[1:]):
-                p.drawLine(QLineF(point(*start), point(*end)))
-        # Doble contorno de un hexágono horizontal, sin rellenos luminosos.
-        for vertices, fill, edge, width in [
-            ([(.375,.08),(.625,.08),(.735,.5),(.625,.92),(.375,.92),(.265,.5)],
-             '#101819', '#304B49', 1.2),
-            ([(.385,.115),(.615,.115),(.715,.5),(.615,.885),(.385,.885),(.285,.5)],
-             COLORS['panel'], COLORS['primary'], 1.8)]:
+        # Conexiones calculadas a partir de la posición real de las tarjetas.
+        p.setPen(QPen(QColor('#4A827A'), 1.5, Qt.PenStyle.DashLine))
+        radius = self.hex_radius()
+        cx, cy = w/2, h/2
+        for i, button in enumerate(self.modules):
+            rect = button.geometry()
+            left = i in (0, 2)
+            x = rect.right() if left else rect.left()
+            y = rect.center().y()
+            direction = 1 if left else -1
+            elbow = QPointF(x + direction * 16, y)
+            p.drawLine(QLineF(QPointF(x, y), elbow))
+            p.drawLine(QLineF(elbow, QPointF(cx, cy)))
+        # Doble contorno regular. El relleno oculta las líneas interiores.
+        for r, fill, edge, width in [
+            (radius, '#101819', '#304B49', 1.2),
+            (radius * .92, COLORS['panel'], COLORS['primary'], 1.8)
+        ]:
             p.setBrush(QColor(fill))
             p.setPen(QPen(QColor(edge), width))
-            p.drawPolygon(QPolygonF([point(x,y) for x,y in vertices]))
+            p.drawPolygon(self.regular_hexagon(r))
         p.setPen(QPen(QColor(COLORS['muted'])))
         font = p.font(); font.setFamily('Consolas'); font.setPixelSize(10); p.setFont(font)
         p.drawText(QRectF(12, h-23, w-24, 16),
