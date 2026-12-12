@@ -8,12 +8,13 @@ from datetime import datetime
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon, QPixmap, QPainter, QPen, QColor
 from PySide6.QtWidgets import (QMainWindow, QWidget, QFrame, QHBoxLayout,
-    QVBoxLayout, QGridLayout, QListWidget, QListWidgetItem, QStackedWidget,
+    QVBoxLayout, QListWidget, QListWidgetItem, QStackedWidget,
     QPushButton, QComboBox, QTableWidget, QTableWidgetItem, QHeaderView,
     QAbstractItemView, QMessageBox)
 from desktop.styles import STYLESHEET, COLORS
 from desktop.widgets.common import label, panel, page, scroll_page, text_area, status
 from desktop.views.lab_view import LabView
+from desktop.views.home_view import HomeView
 from desktop.worker import ExperimentWorker
 
 
@@ -80,6 +81,7 @@ class MainWindow(QMainWindow):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
         sidebar = QFrame()
+        self.sidebar = sidebar  # Referencia para mostrar u ocultar el menú.
         sidebar.setObjectName('sidebar')
         sidebar.setFixedWidth(205)
         side = QVBoxLayout(sidebar)
@@ -97,8 +99,30 @@ class MainWindow(QMainWindow):
         side.addWidget(local)
         side.addWidget(label('Python · Qt · OpenSSL', 'muted'))
         root.addWidget(sidebar)
+        # Cabecera permanente: el menú sigue accesible incluso estando oculto.
+        workspace = QWidget()
+        work_layout = QVBoxLayout(workspace)
+        work_layout.setContentsMargins(0, 0, 0, 0)
+        work_layout.setSpacing(0)
+        toolbar = QFrame()
+        toolbar.setStyleSheet('QFrame { background: #152021; border-bottom: 1px solid #304B49; }')
+        tools = QHBoxLayout(toolbar)
+        tools.setContentsMargins(14, 6, 14, 6)
+        self.menu_button = QPushButton('☰  Mostrar menú')
+        self.menu_button.setObjectName('secondary')
+        self.menu_button.setAccessibleName('Mostrar u ocultar menú lateral')
+        self.menu_button.clicked.connect(self.toggle_sidebar)
+        tools.addWidget(self.menu_button)
+        tools.addWidget(label('TLS / PKI LAB', 'eyebrow'))
+        tools.addStretch(1)
+        self.home_button = QPushButton('Inicio')
+        self.home_button.setObjectName('secondary')
+        self.home_button.clicked.connect(lambda: self.navigation.setCurrentRow(0))
+        tools.addWidget(self.home_button)
+        work_layout.addWidget(toolbar)
         self.pages = QStackedWidget()
-        root.addWidget(self.pages, 1)
+        work_layout.addWidget(self.pages, 1)
+        root.addWidget(workspace, 1)
         self.lab = LabView(self.scenarios)
         self.lab.run_requested.connect(self.start_experiment)
         self.lab.presentation_finished.connect(self.on_presentation_finished)
@@ -106,28 +130,33 @@ class MainWindow(QMainWindow):
         for widget in (self.build_home(), self.lab, self.build_certificates(),
                        self.build_chain(), self.build_handshake(), self.build_history()):
             self.pages.addWidget(scroll_page(widget))
-        self.navigation.currentRowChanged.connect(self.pages.setCurrentIndex)
+        self.navigation.currentRowChanged.connect(self.change_page)
         self.navigation.setCurrentRow(0)
+        # Inicio tiene el menú oculto de forma predeterminada.
+        self.change_page(0)
+
+    def set_sidebar_visible(self, visible):
+        """Actualiza menú y botón sin depender de isVisible durante el arranque."""
+        self.sidebar.setVisible(visible)
+        self.menu_button.setText('☰  Ocultar menú' if visible else '☰  Mostrar menú')
+
+    def toggle_sidebar(self):
+        """El usuario puede abrir/cerrar el menú desde cualquier pantalla."""
+        self.set_sidebar_visible(self.sidebar.isHidden())
+
+    def change_page(self, index):
+        """Al entrar a Inicio se oculta; al entrar a otro módulo se despliega."""
+        if not 0 <= index < self.pages.count():
+            return
+        self.pages.setCurrentIndex(index)
+        self.set_sidebar_visible(index != 0)
+        self.home_button.setVisible(index != 0)
 
     def build_home(self):
-        widget, layout = page('Laboratorio de confianza digital', 'Criptografía y Seguridad Informática')
-        hero, hl = panel()
-        hl.addWidget(label('TRUST / AUTHENTICATION / VALIDATION', 'eyebrow'))
-        hl.addWidget(label('Comprende antes de confiar.', 'title'))
-        hl.addWidget(label('Explora certificados X.509, firmas digitales y las condiciones bajo las que un cliente TLS acepta o rechaza al servidor.'))
-        button = QPushButton('Entrar al laboratorio  →')
-        button.clicked.connect(lambda: self.navigation.setCurrentRow(1))
-        hl.addWidget(button)
-        layout.addWidget(hero)
-        grid = QGridLayout()
-        for i, (value, caption) in enumerate((('05','Escenarios'), ('03','Niveles PKI'), ('1.3','Protocolo TLS'), ('LOCAL','Entorno'))):
-            card, cl = panel()
-            metric = label(value, 'metric'); status(metric, value, 'primary')
-            cl.addWidget(metric); cl.addWidget(label(caption, 'muted'))
-            grid.addWidget(card, i//2, i%2)
-        layout.addLayout(grid)
-        layout.addStretch()
-        return widget
+        """La portada vive en su propio módulo, como el laboratorio."""
+        home = HomeView(nav_icon)
+        home.navigate.connect(self.navigation.setCurrentRow)
+        return home
 
     # -----------------------------------------------------
     # Explorador (mantiene la vista técnica de la v0.1)
