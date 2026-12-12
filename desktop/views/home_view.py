@@ -78,7 +78,7 @@ class NavigationBoard(QWidget):
         content.addWidget(enter, 0, Qt.AlignmentFlag.AlignHCenter)
         content.addStretch(1)
 
-        # Cinco módulos secundarios. Se usan los mismos índices del menú.
+        # Seis módulos secundarios. Se usan los mismos índices del menú.
         self.modules = []
         entries = [(2, 'Certificados', 'Explorador X.509'),
                    (3, 'Cadena PKI', 'Mapa de confianza'),
@@ -156,7 +156,7 @@ class NavigationBoard(QWidget):
         cw = round(inner * 1.46)
         ch = round(inner * 1.58)
         self.center.setGeometry(round((w-cw)/2), round((h-ch)/2), cw, ch)
-        self.enter.setFixedWidth(min(270, round(cw * .90)))
+        self.enter.setFixedWidth(min(255, round(cw * .90)))
         self.enter.setText("Entrar al laboratorio →" if cw >= 230 else "Laboratorio →")
         self.position_modules()
         super().resizeEvent(event)
@@ -166,7 +166,7 @@ class NavigationBoard(QWidget):
         radius = self.hex_radius()
         # Las tarjetas se acercan al centro si la ventana es muy ancha.
         card_w = min(round(w * .23), 245)
-        card_h = min(round(h * .23), 132)
+        card_h = min(max(104, round(h * .23)), 132)
         gap = max(10, round(w * .015))
         left = max(8, round(w/2-radius-gap-card_w))
         right = min(w-card_w-8, round(w/2+radius+gap))

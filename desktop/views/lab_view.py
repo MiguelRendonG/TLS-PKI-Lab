@@ -94,6 +94,13 @@ class LabView(QWidget):
         self.progress.setTextVisible(False)
         self.progress.hide()
         cl.addWidget(self.progress)
+        # Saltar únicamente la presentación; nunca interrumpir TLS.
+        self.skip_button = QPushButton('Mostrar resultado completo')
+        self.skip_button.setObjectName('secondary')
+        self.skip_button.setToolTip('Omite la animación después de finalizar la conexión real.')
+        self.skip_button.clicked.connect(self.skip_presentation)
+        self.skip_button.hide()
+        cl.addWidget(self.skip_button)
         layout.addWidget(config)
 
         metrics = QHBoxLayout()
@@ -158,6 +165,7 @@ class LabView(QWidget):
     def reset(self):
         self.payload = None
         self.stage = 0
+        self.skip_button.hide()
         self.board.show_stage()
         for widget in self.metrics:
             status(widget, 'Pendiente')
@@ -198,11 +206,21 @@ class LabView(QWidget):
             self.progress.setValue(0)
             status(self.result_title, 'Presentando resultados…', 'primary')
             self.result_details.setText('La prueba real terminó. Se muestran sus resultados por etapas.')
+            self.skip_button.show()
             self.timer.start()
         else:
             self.stage = 7
             self.render()
             self.finish()
+
+    def skip_presentation(self):
+        """Solo es posible cuando ya existe un resultado real para mostrar."""
+        if self.payload is None or not self.timer.isActive():
+            return
+        self.timer.stop()
+        self.stage = 7
+        self.render()
+        self.finish()
 
     def advance(self):
         self.stage += 1
@@ -235,12 +253,13 @@ class LabView(QWidget):
             reason = 'No se debe confundir un fallo de ejecución con un rechazo de certificado.'
         status(self.metrics[2], metric, color)
         status(self.result_title, title, color)
-        self.result_details.setText(f"{r['name']}\n{r['verify_message'] or r['client_error'] or reason}\n{reason if r['verify_message'] or r['client_error'] else ''}\nCoincide con la teoría: {'Sí' if r['matches_expected'] else 'No'}")
+        self.result_details.setText(f"{r['name']}\n{r['verify_message'] or r['client_error'] or reason}\n{reason if r['verify_message'] or r['client_error'] else ''}\nCoincide con el criterio experimental: {'Sí' if r['matches_expected'] else 'No'}")
         # Registro real del resultado; no inventamos mensajes del handshake.
         self.log.setPlainText(json.dumps(r, indent=2, ensure_ascii=False))
 
     def finish(self):
         self.timer.stop()
+        self.skip_button.hide()
         self.seen.add(self.payload['result']['id'])
         self.progress.hide()
         self.presentation_finished.emit(self.payload)

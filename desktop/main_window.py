@@ -5,7 +5,7 @@ Inicio, Certificados, Cadena PKI y Handshake tienen módulos propios.
 """
 from datetime import datetime
 from PySide6.QtCore import Qt, QSettings
-from PySide6.QtGui import QIcon, QPixmap, QPainter, QPen, QColor
+from PySide6.QtGui import QIcon, QPixmap, QPainter, QPen, QColor, QBrush
 from PySide6.QtWidgets import (QMainWindow, QWidget, QFrame, QHBoxLayout,
     QVBoxLayout, QListWidget, QListWidgetItem, QStackedWidget,
     QPushButton, QTableWidget, QTableWidgetItem, QHeaderView,
@@ -76,6 +76,7 @@ class MainWindow(QMainWindow):
         self.worker = None
         self.active_view = None  # Vista que posee la prueba y su animación.
         self.history = []
+        self.analysis_source = None
         # Preferencias locales persistentes; no modifican archivos ni la PKI.
         self.settings = QSettings("TLS PKI Lab", "Sentinel Graphite")
         self.optional = {6: self.settings.value("modules/sandbox", True, type=bool),
@@ -140,6 +141,11 @@ class MainWindow(QMainWindow):
         self.settings_button.clicked.connect(self.open_settings)
         tools.addWidget(self.settings_button)
         work_layout.addWidget(toolbar)
+        # Contexto persistente de las vistas de análisis: no confundir la
+        # selección actual del laboratorio con el último resultado cargado.
+        self.analysis_context = label('', 'analysisContext')
+        self.analysis_context.hide()
+        work_layout.addWidget(self.analysis_context)
         self.pages = QStackedWidget()
         work_layout.addWidget(self.pages, 1)
         root.addWidget(workspace, 1)
@@ -182,6 +188,21 @@ class MainWindow(QMainWindow):
         self.pages.setCurrentIndex(index)
         self.set_sidebar_visible(index != 0)
         self.home_button.setVisible(index != 0)
+        self.refresh_analysis_context()
+
+    def refresh_analysis_context(self):
+        """Identifica la procedencia de los datos sin repetir el experimento."""
+        self.analysis_context.setVisible(self.pages.currentIndex() in (2, 3, 4))
+        if self.analysis_source is None:
+            text = 'Sin resultado experimental cargado · Ejecuta una prueba en Laboratorio.'
+        else:
+            r = self.analysis_source['result']
+            source = 'Modo libre' if r['id'].startswith('sandbox_') else 'Laboratorio'
+            time = self.analysis_source.get('session_time', '—')
+            text = f"Datos del último resultado consultado: {r['name']} · {source} · {time}"
+            if source == 'Modo libre' and not self.optional[6]:
+                text += ' · Módulo oculto: ejecuta una prueba base para sustituir estos datos.'
+        self.analysis_context.setText(text)
 
     def build_home(self):
         """La portada vive en su propio módulo, como el laboratorio."""
@@ -221,9 +242,11 @@ class MainWindow(QMainWindow):
         for index, visible in self.optional.items():
             self.navigation.item(index).setHidden(not visible)
         self.home.board.set_modules_visible(self.optional)
+        self.refresh_analysis_context()
         for row, payload in enumerate(self.history):
             hidden = payload["result"]["id"].startswith("sandbox_") and not self.optional[6]
             self.history_table.setRowHidden(row, hidden)
+        self.refresh_history_count()
 
     # -----------------------------------------------------
     # Explorador avanzado (fase 6.7.2)
@@ -264,19 +287,41 @@ class MainWindow(QMainWindow):
         self.history_table.setAlternatingRowColors(True)
         self.history_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.history_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.history_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        header = self.history_table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.history_table.setWordWrap(True)
+        self.history_table.verticalHeader().setVisible(False)
+        self.history_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.history_table.setMinimumHeight(260)
         self.history_table.cellDoubleClicked.connect(self.restore_history)
         layout.addWidget(self.history_table, 1)
+        self.history_hint = label('0 resultados visibles · Historial de esta sesión.', 'muted')
+        layout.addWidget(self.history_hint)
         return widget
+
+    def refresh_history_count(self):
+        visible = sum(not self.history_table.isRowHidden(i)
+                      for i in range(self.history_table.rowCount()))
+        self.history_hint.setText(f'{visible} resultados visibles · {len(self.history)} en esta sesión. Doble clic para recuperar.')
 
     def add_history(self, payload):
         self.history.append(payload); r = payload['result']
         row = self.history_table.rowCount(); self.history_table.insertRow(row)
         names = {'accepted':'Aceptada','rejected':'Rechazada','error':'Error'}
-        values = (datetime.now().strftime('%H:%M:%S'), r['name'], names.get(r['status'],r['status']), str(r['verify_code']) if r['verify_code'] is not None else '—', yes_no(r['matches_expected']))
+        values = (payload.get('session_time', '—'), r['name'], names.get(r['status'],r['status']), str(r['verify_code']) if r['verify_code'] is not None else '—', yes_no(r['matches_expected']))
         for i, value in enumerate(values):
-            self.history_table.setItem(row, i, QTableWidgetItem(value))
+            item = QTableWidgetItem(value)
+            item.setToolTip(value)
+            if i == 2:
+                key = {'accepted': 'success', 'rejected': 'danger'}.get(r['status'], 'warning')
+                item.setForeground(QBrush(QColor(COLORS[key])))
+            elif i == 4:
+                item.setForeground(QBrush(QColor(COLORS['success' if r['matches_expected'] else 'warning'])))
+            self.history_table.setItem(row, i, item)
+        self.history_table.setRowHidden(row, r['id'].startswith('sandbox_') and not self.optional[6])
+        self.history_table.resizeRowToContents(row)
+        self.refresh_history_count()
 
     def restore_history(self, row, _column):
         if self.active_view is not None or not 0 <= row < len(self.history):
@@ -301,6 +346,7 @@ class MainWindow(QMainWindow):
             return
         self.active_view = view
         self.settings_button.setEnabled(False)
+        self.settings_button.setToolTip("Disponible al finalizar la prueba en curso.")
         # El botón activo ya se bloqueó en request_run. Bloqueamos también
         # la otra vista para impedir una segunda conexión durante la prueba.
         self.lab.lock(True)
@@ -327,6 +373,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("Expediente actualizado")
             self.release_if_ready()
             return
+        payload['session_time'] = datetime.now().strftime('%H:%M:%S')
         self.update_views(payload)
         self.add_history(payload)
         r = payload['result']
@@ -355,6 +402,7 @@ class MainWindow(QMainWindow):
             self.sandbox.lock(False)
             self.detective.lock(False)
             self.settings_button.setEnabled(True)
+            self.settings_button.setToolTip("Mostrar u ocultar módulos opcionales.")
 
     def update_views(self, payload):
         # Tanto un experimento nuevo como uno recuperado del historial
@@ -362,6 +410,8 @@ class MainWindow(QMainWindow):
         self.certificates_view.load_payload(payload)
         self.chain_page.load_payload(payload)
         self.handshake_page.load_payload(payload)
+        self.analysis_source = payload
+        self.refresh_analysis_context()
 
     def closeEvent(self, event):
         if self.active_view is not None:
