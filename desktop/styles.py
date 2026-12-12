@@ -1,177 +1,51 @@
-
-"""
-Estilos visuales de TLS PKI Lab.
-
-Utilizamos Qt Style Sheets (QSS) para personalizar
-los componentes graficos de PySide6.
-
-No es HTML ni una pagina web.
-"""
-
-# Paleta de colores de la aplicacion.
+"""Tema Sentinel Graphite: toda la paleta y estilos QSS en un lugar."""
 COLORS = {
-    "background": "#0B1220",
-    "panel": "#131E30",
-    "border": "#26364D",
-    "primary": "#38BDF8",
-    "text": "#E2E8F0",
-    "muted": "#94A3B8",
-    "success": "#4ADE80",
-    "danger": "#F87171",
-    "warning": "#FBBF24"
+    'background': '#101819', 'sidebar': '#152021', 'panel': '#1B2829',
+    'board': '#101A1B', 'border': '#304B49', 'primary': '#4FC3B1',
+    'bright': '#78D5C6', 'text': '#EBF3F1', 'muted': '#A0B6B2',
+    'success': '#62D39B', 'danger': '#EC858D', 'warning': '#E3BD78',
 }
 
-
-# Hoja de estilos global de Qt.
-STYLESHEET = """
-QWidget {
-    background-color: #0B1220;
-    color: #E2E8F0;
-    font-family: "Segoe UI";
-    font-size: 13px;
-}
-
-QFrame#sidebar {
-    background-color: #101A2B;
-    border-right: 1px solid #26364D;
-}
-
-QFrame#panel {
-    background-color: #131E30;
-    border: 1px solid #26364D;
-    border-radius: 12px;
-}
-
-QLabel {
-    background-color: transparent;
-}
-
-QLabel#title {
-    font-size: 27px;
-    font-weight: 700;
-    color: #F1F5F9;
-}
-
-QLabel#sectionTitle {
-    font-size: 18px;
-    font-weight: 600;
-    color: #E2E8F0;
-}
-
-QLabel#muted {
-    color: #94A3B8;
-}
-
-QLabel#metric {
-    font-size: 21px;
-    font-weight: 700;
-}
-
-QLabel#brand {
-    color: #38BDF8;
-    font-size: 21px;
-    font-weight: 800;
-}
-
-QPushButton {
-    background-color: #0284C7;
-    border: none;
-    border-radius: 8px;
-    padding: 11px 18px;
-    font-weight: 600;
-    color: white;
-}
-
-QPushButton:hover {
-    background-color: #0369A1;
-}
-
-QPushButton:pressed {
-    background-color: #075985;
-}
-
-QPushButton:disabled {
-    background-color: #334155;
-    color: #94A3B8;
-}
-
-QListWidget {
-    background-color: transparent;
-    border: none;
-    outline: none;
-}
-
-QListWidget::item {
-    padding: 13px;
-    margin: 3px;
-    border-radius: 7px;
-    color: #94A3B8;
-}
-
-QListWidget::item:hover {
-    background-color: #1E293B;
-    color: white;
-}
-
-QListWidget::item:selected {
-    background-color: #164E63;
-    color: #7DD3FC;
-}
-
-QComboBox {
-    background-color: #172339;
-    border: 1px solid #334155;
-    border-radius: 8px;
-    padding: 10px;
-    min-height: 22px;
-}
-
-QComboBox QAbstractItemView {
-    background-color: #172339;
-    selection-background-color: #164E63;
-    color: #E2E8F0;
-}
-
-QPlainTextEdit {
-    background-color: #0D1625;
-    border: 1px solid #26364D;
-    border-radius: 8px;
-    padding: 10px;
-    font-family: Consolas;
-    font-size: 12px;
-    selection-background-color: #0369A1;
-}
-
-QTableWidget {
-    background-color: #131E30;
-    alternate-background-color: #172339;
-    border: 1px solid #26364D;
-    border-radius: 8px;
-    gridline-color: #26364D;
-}
-
-QHeaderView::section {
-    background-color: #1E293B;
-    color: #94A3B8;
-    padding: 10px;
-    border: none;
-}
-
-QProgressBar {
-    background-color: #1E293B;
-    border: none;
-    border-radius: 4px;
-    height: 7px;
-    text-align: center;
-}
-
-QProgressBar::chunk {
-    background-color: #38BDF8;
-    border-radius: 4px;
-}
-
-QStatusBar {
-    background-color: #101A2B;
-    color: #94A3B8;
-}
-"""
+# Los identificadores (#panel, #title...) corresponden a objectName de Qt.
+STYLESHEET = '''
+QWidget { background: #101819; color: #EBF3F1; font-family: "Segoe UI"; font-size: 13px; }
+QLabel { background: transparent; }
+QFrame#sidebar { background: #152021; border-right: 1px solid #304B49; }
+QFrame#panel { background: #1B2829; border: 1px solid #304B49; border-radius: 12px; }
+QFrame#panel QWidget { background-color: transparent; }
+QLabel#title { font-size: 29px; font-weight: 700; }
+QLabel#sectionTitle { font-size: 17px; font-weight: 600; }
+QLabel#muted { color: #A0B6B2; }
+QLabel#eyebrow { color: #78D5C6; font-family: Consolas; font-size: 11px; }
+QLabel#metric { font-size: 20px; font-weight: 700; }
+QLabel#brand { color: #78D5C6; font-size: 21px; font-weight: 700; }
+QPushButton { background: #4FC3B1; color: #10201D; border: 1px solid #4FC3B1; border-radius: 8px; padding: 10px 16px; font-weight: 700; }
+QPushButton:hover { background: #78D5C6; }
+QPushButton:pressed { background: #389E91; }
+QPushButton:disabled { background: #30413F; color: #A0B6B2; border-color: #30413F; }
+QPushButton#secondary { background: #192526; color: #BCE6DF; border: 1px solid #416965; }
+QPushButton#secondary:hover { background: #283E3B; }
+QFrame#panel QPushButton { background-color: #4FC3B1; }
+QFrame#panel QPushButton:hover { background-color: #78D5C6; }
+QFrame#panel QPushButton:disabled { background-color: #30413F; }
+QFrame#panel QPushButton#secondary { background-color: #192526; }
+QListWidget { background: transparent; border: none; outline: none; }
+QListWidget::item { padding: 13px 10px; margin: 3px; border-radius: 8px; color: #A0B6B2; }
+QListWidget::item:hover { background: #243736; color: #EBF3F1; }
+QListWidget::item:selected { background: #284640; color: #D1F5ED; }
+QComboBox, QFrame#panel QComboBox { background: #132021; border: 1px solid #416965; border-radius: 8px; padding: 8px 12px; min-height: 20px; }
+QComboBox QAbstractItemView { background: #1B2829; selection-background-color: #284640; color: #EBF3F1; }
+QCheckBox { color: #A0B6B2; spacing: 7px; }
+QCheckBox::indicator { width: 16px; height: 16px; border: 1px solid #416965; border-radius: 3px; background: #132021; }
+QCheckBox::indicator:checked { background: #4FC3B1; border: 3px solid #284640; }
+QPlainTextEdit, QFrame#panel QPlainTextEdit { background: #0C1415; color: #BCE6DF; border: 1px solid #304B49; border-radius: 8px; padding: 10px; font-family: Consolas; font-size: 12px; selection-background-color: #32665F; }
+QTableWidget { background: #1B2829; alternate-background-color: #152021; border: 1px solid #304B49; gridline-color: #304B49; selection-background-color: #284640; border-radius: 8px; }
+QHeaderView::section { background: #243736; color: #BCE6DF; padding: 9px; border: none; }
+QProgressBar { background: #243736; border: none; border-radius: 4px; min-height: 7px; max-height: 7px; }
+QProgressBar::chunk { background: #4FC3B1; border-radius: 4px; }
+QScrollArea { border: none; background: transparent; }
+QScrollBar:vertical { background: #101819; width: 10px; margin: 0; }
+QScrollBar::handle:vertical { background: #416965; min-height: 25px; border-radius: 5px; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QStatusBar { background: #152021; color: #A0B6B2; }
+'''
