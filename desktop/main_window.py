@@ -17,6 +17,8 @@ from desktop.views.home_view import HomeView
 from desktop.views.certificates_view import CertificatesView
 from desktop.views.chain_view import ChainView
 from desktop.views.handshake_view import HandshakeView
+from desktop.views.sandbox_view import SandboxView
+from core.sandbox import annotate_sandbox_payload
 from desktop.worker import ExperimentWorker
 
 
@@ -53,6 +55,11 @@ def nav_icon(index):
     elif index == 4:  # Mensajes en ambas direcciones
         p.drawLine(3, 7, 21, 7); p.drawLine(21, 7, 17, 3); p.drawLine(21, 7, 17, 11)
         p.drawLine(21, 17, 3, 17); p.drawLine(3, 17, 7, 13); p.drawLine(3, 17, 7, 21)
+    elif index == 6:  # Controles de configuración del Sandbox
+        for y, x in ((5, 8), (12, 16), (19, 10)):
+            p.drawLine(3, y, 21, y)
+            p.setBrush(QColor(COLORS['sidebar']))
+            p.drawEllipse(x-2, y-2, 4, 4)
     else:  # Reloj de historial
         p.drawEllipse(3, 3, 18, 18); p.drawLine(12, 6, 12, 12); p.drawLine(12, 12, 16, 15)
     p.end()
@@ -64,6 +71,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.scenarios = scenarios
         self.worker = None
+        self.active_view = None  # Vista que posee la prueba y su animación.
         self.history = []
         self.setWindowTitle('TLS PKI Lab | Sentinel Graphite v0.2')
         self.resize(1280, 820)
@@ -92,7 +100,7 @@ class MainWindow(QMainWindow):
         side.addSpacing(20)
         side.addWidget(label('WORKSPACE', 'muted'))
         self.navigation = QListWidget()
-        for i, title in enumerate(('Inicio', 'Laboratorio', 'Certificados', 'Cadena PKI', 'Handshake', 'Historial')):
+        for i, title in enumerate(('Inicio', 'Laboratorio', 'Certificados', 'Cadena PKI', 'Handshake', 'Historial', 'Modo libre')):
             self.navigation.addItem(QListWidgetItem(nav_icon(i), title))
         side.addWidget(self.navigation, 1)
         local = label('●  LOCAL / ONLINE', 'eyebrow')
@@ -125,11 +133,14 @@ class MainWindow(QMainWindow):
         work_layout.addWidget(self.pages, 1)
         root.addWidget(workspace, 1)
         self.lab = LabView(self.scenarios)
-        self.lab.run_requested.connect(self.start_experiment)
-        self.lab.presentation_finished.connect(self.on_presentation_finished)
+        self.sandbox = SandboxView(self.scenarios)
+        # Un solo worker para ambas vistas, manteniendo su origen.
+        for view in (self.lab, self.sandbox):
+            view.run_requested.connect(lambda scenario, v=view: self.start_experiment(scenario, v))
+            view.presentation_finished.connect(self.on_presentation_finished)
         # Las vistas de contenido largo tienen desplazamiento vertical.
         for widget in (self.build_home(), self.lab, self.build_certificates(),
-                       self.build_chain(), self.build_handshake(), self.build_history()):
+                       self.build_chain(), self.build_handshake(), self.build_history(), self.sandbox):
             self.pages.addWidget(scroll_page(widget))
         self.navigation.currentRowChanged.connect(self.change_page)
         self.navigation.setCurrentRow(0)
@@ -197,7 +208,7 @@ class MainWindow(QMainWindow):
     def build_history(self):
         widget, layout = page('Historial de sesión', 'Doble clic en un resultado para volver a explorarlo.')
         self.history_table = QTableWidget(0, 5)
-        self.history_table.setHorizontalHeaderLabels(['Hora','Escenario','Resultado TLS','Código','Coincide con teoría'])
+        self.history_table.setHorizontalHeaderLabels(['Hora','Escenario','Resultado TLS','Código','Coincide con criterio'])
         self.history_table.setAlternatingRowColors(True)
         self.history_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.history_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -216,49 +227,69 @@ class MainWindow(QMainWindow):
             self.history_table.setItem(row, i, QTableWidgetItem(value))
 
     def restore_history(self, row, _column):
-        if self.worker is not None or self.lab.busy or not 0 <= row < len(self.history):
+        if self.active_view is not None or not 0 <= row < len(self.history):
             return
         payload = self.history[row]
-        self.lab.restore(payload); self.update_views(payload)
-        self.navigation.setCurrentRow(1)
+        # Los IDs personalizados no existen en el combo del laboratorio normal.
+        is_sandbox = payload['result']['id'].startswith('sandbox_')
+        view = self.sandbox if is_sandbox else self.lab
+        view.restore(payload)
+        self.update_views(payload)
+        self.navigation.setCurrentRow(6 if is_sandbox else 1)
         self.statusBar().showMessage('Mostrando un resultado del historial; no se repite TLS.')
 
     # -----------------------------------------------------
     # Coordinación del worker y de la presentación
     # -----------------------------------------------------
-    def start_experiment(self, scenario):
-        if self.worker is not None:
+    def start_experiment(self, scenario, view):
+        """Impide pruebas simultáneas, incluso mientras se anima el resultado."""
+        if self.active_view is not None:
             return
-        # El worker de v0.1 ejecuta TLS y analiza certificados en segundo plano.
+        self.active_view = view
+        # El botón activo ya se bloqueó en request_run. Bloqueamos también
+        # la otra vista para impedir una segunda conexión durante la prueba.
+        self.lab.lock(True)
+        self.sandbox.lock(True)
         self.worker = ExperimentWorker(scenario, self)
-        self.worker.result_ready.connect(self.lab.reveal)
+        self.worker.result_ready.connect(self.on_worker_result)
         self.worker.execution_error.connect(self.on_execution_error)
         self.worker.finished.connect(self.on_worker_finished)
         self.statusBar().showMessage(f'Ejecutando: {scenario.name}')
         self.worker.start()
 
+    def on_worker_result(self, payload):
+        """Entrega resultados reales a la vista que solicitó la prueba."""
+        if self.active_view is self.sandbox:
+            annotate_sandbox_payload(payload)
+        if self.active_view is not None:
+            self.active_view.reveal(payload)
+
     def on_presentation_finished(self, payload):
-        # Solo ahora se actualizan las otras páginas y se agrega el historial.
-        self.update_views(payload); self.add_history(payload)
+        self.update_views(payload)
+        self.add_history(payload)
         r = payload['result']
-        self.statusBar().showMessage(f"Finalizado: {r['name']} · {'Coincide con teoría' if r['matches_expected'] else 'Revisar resultado'}")
+        self.statusBar().showMessage(f"Finalizado: {r['name']} · {'Coincide con criterio' if r['matches_expected'] else 'Revisar resultado'}")
         self.release_if_ready()
 
     def on_execution_error(self, message):
-        self.lab.fail(message)
+        if self.active_view is not None:
+            self.active_view.fail(message)
         self.statusBar().showMessage('Error de ejecución del laboratorio.')
         self.release_if_ready()
 
     def on_worker_finished(self):
-        worker = self.worker; self.worker = None
-        if worker is not None: worker.deleteLater()
+        worker = self.worker
+        self.worker = None
+        if worker is not None:
+            worker.deleteLater()
         self.release_if_ready()
 
     def release_if_ready(self):
-        # Dos condiciones: el hilo terminó Y no hay revelación visual pendiente.
-        # Así no podemos iniciar otra prueba durante la animación.
-        if self.worker is None and not self.lab.timer.isActive():
+        # Liberar las dos vistas solo al terminar el hilo Y la animación.
+        if self.worker is None and self.active_view is not None and not self.active_view.timer.isActive():
+            self.active_view = None
             self.lab.lock(False)
+            self.sandbox.lock(False)
 
     def update_views(self, payload):
         # Tanto un experimento nuevo como uno recuperado del historial
@@ -268,7 +299,7 @@ class MainWindow(QMainWindow):
         self.handshake_page.load_payload(payload)
 
     def closeEvent(self, event):
-        if self.worker is not None or self.lab.busy:
+        if self.active_view is not None:
             QMessageBox.information(self, 'Experimento en curso', 'Finaliza la prueba antes de cerrar la aplicación.')
             event.ignore()
         else:

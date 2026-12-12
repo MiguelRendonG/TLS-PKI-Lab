@@ -78,12 +78,13 @@ class NavigationBoard(QWidget):
         content.addWidget(enter, 0, Qt.AlignmentFlag.AlignHCenter)
         content.addStretch(1)
 
-        # Cuatro módulos secundarios. Se usan los mismos índices del menú.
+        # Cinco módulos secundarios. Se usan los mismos índices del menú.
         self.modules = []
         entries = [(2, 'Certificados', 'Explorador X.509'),
                    (3, 'Cadena PKI', 'Mapa de confianza'),
                    (4, 'Handshake', 'Protocolo TLS'),
-                   (5, 'Historial', 'Registro de sesión')]
+                   (5, 'Historial', 'Registro de sesión'),
+                   (6, 'Modo libre', 'Sandbox TLS')]
         for index, title, description in entries:
             # Un botón real con un layout interior permite centrar el grupo
             # completo (icono + título + subtítulo) en ambos ejes.
@@ -149,12 +150,12 @@ class NavigationBoard(QWidget):
         self.enter.setText("Entrar al laboratorio →" if cw >= 230 else "Laboratorio →")
         # Las tarjetas se acercan al centro si la ventana es muy ancha.
         card_w = min(round(w * .23), 245)
-        card_h = min(round(h * .27), 145)
+        card_h = min(round(h * .23), 132)
         gap = max(10, round(w * .015))
         left = max(8, round(w/2-radius-gap-card_w))
         right = min(w-card_w-8, round(w/2+radius+gap))
         for button, (x, y) in zip(self.modules,
-                ((left,.265), (right,.265), (left,.735), (right,.735))):
+                ((left,.20), (right,.265), (left,.80), (right,.735), (left,.50))):
             button.setGeometry(x, round(h*y-card_h/2), card_w, card_h)
         super().resizeEvent(event)
 
@@ -176,7 +177,7 @@ class NavigationBoard(QWidget):
         cx, cy = w/2, h/2
         for i, button in enumerate(self.modules):
             rect = button.geometry()
-            left = i in (0, 2)
+            left = i in (0, 2, 4)
             x = rect.right() if left else rect.left()
             y = rect.center().y()
             direction = 1 if left else -1
